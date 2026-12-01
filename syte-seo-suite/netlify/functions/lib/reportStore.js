@@ -2,6 +2,7 @@
 // Monthly Report page uses — so a server-built report opens there as the
 // month's generated report.
 import { REPORT_STATE_PREFIX } from './reportScan.js';
+import { slimReportData } from '../../../src/modules/reports/keywordBuckets.js';
 import { accessTokenFor } from './serverGsc.js';
 
 // Direct Google API calls with a token minted from the stored refresh token.
@@ -46,17 +47,33 @@ export async function loadExistingReport(supabase, client, month) {
 // Same upsert as dbUpsertGenerated in src/lib/supabase.js: one row per
 // (client, month, report_type).
 export async function saveGeneratedReport(supabase, row) {
-  const payload = { ...row, generated_at: new Date().toISOString() };
-  const existing = await loadExistingReport(supabase, { id: row.client_id }, row.month);
-  const { error } = existing
-    ? await supabase.from('syte_suite_report_generated_log').update(payload).eq('id', existing.id)
-    : await supabase.from('syte_suite_report_generated_log').insert(payload);
+  // Stored slim — the full keyword list made the write time out.
+  const payload = { ...row, report_data: slimReportData(row.report_data), generated_at: new Date().toISOString() };
+  const error = await withTimeoutRetry(async () => {
+    const existing = await loadExistingReport(supabase, { id: row.client_id }, row.month);
+    return (existing
+      ? await supabase.from('syte_suite_report_generated_log').update(payload).eq('id', existing.id)
+      : await supabase.from('syte_suite_report_generated_log').insert(payload)).error;
+  });
   if (error) throw new Error('Could not save the report: ' + error.message);
+}
+
+// A statement timeout is usually load (several reports saving at once), so
+// it's worth another go or two after a pause. write() returns the
+// Supabase error or null. Returns the last error, or null on success.
+export async function withTimeoutRetry(write, { tries = 3, waitMs = 4000, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  let error = null;
+  for (let i = 0; i < tries; i++) {
+    error = await write();
+    if (!error || !/statement timeout|timed out|timeout/i.test(error.message || '')) return error;
+    if (i < tries - 1) await sleep(waitMs * (i + 1));
+  }
+  return error;
 }
 
 export async function saveReportCache(supabase, client, month, data) {
   const { data: rows } = await supabase.from('syte_suite_report_cache').select('id').eq('client_id', client.id).eq('month', month).limit(1);
-  const payload = { client_id: client.id, month, data, fetched_at: new Date().toISOString() };
+  const payload = { client_id: client.id, month, data: slimReportData(data), fetched_at: new Date().toISOString() };
   if (rows?.[0]) await supabase.from('syte_suite_report_cache').update(payload).eq('id', rows[0].id);
   else await supabase.from('syte_suite_report_cache').insert(payload);
 }
