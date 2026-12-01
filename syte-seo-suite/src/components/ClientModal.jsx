@@ -3,6 +3,7 @@ import { useClients } from '../store/useClients.js';
 import { scanBrandFromWebsite, mergeScanIntoBrandDocs } from '../lib/brandScan.js';
 import { normalizeGa4Id, normalizeGscProperty } from '../lib/googleProperties.js';
 import GoogleConnectionsPicker from './GoogleConnectionsPicker.jsx';
+import { GOOGLE_CONNECTION_FIELDS, changedGoogleFields, lockedPropertyChange } from '../lib/clientLocks.js';
 import {
   generateCensus, inferLikelyTopics, topRankingSeeds, censusToProbeList,
   parseCensus, intentCoverage, DEFAULT_CENSUS_TARGET
@@ -339,7 +340,21 @@ export default function ClientModal({ initial, onClose }) {
         }
         payload.gsc_property = r.value;
       }
-      await save(payload);
+      // The Google connection fields are locked (lib/clientLocks.js): write
+      // only the ones changed in this editor, and confirm before a saved
+      // property is cleared or replaced.
+      if (payload.id) {
+        const base = { ...(initial || {}) };
+        const g = normalizeGscProperty(base.gsc_property);
+        if (g.ok) base.gsc_property = g.value;
+        const a = normalizeGa4Id(base.ga4_property_id);
+        if (a.ok) base.ga4_property_id = a.value;
+        const changed = changedGoogleFields(base, payload);
+        for (const k of GOOGLE_CONNECTION_FIELDS) if (!(k in changed)) delete payload[k];
+        const ask = lockedPropertyChange(base, changed);
+        if (ask && !window.confirm(ask)) { setBusy(false); return; }
+      }
+      await save(payload, { googleFields: true });
       onClose();
     } catch (e) {
       console.error('ClientModal save error:', e);

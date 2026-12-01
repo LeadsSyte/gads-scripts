@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useClients } from '../../store/useClients.js';
 import { claudeComplete, extractJSON } from '../../lib/anthropic.js';
 import { previousMonthKey, monthKeyLabel } from './reportMonths.js';
-import { listAeoSnapshots, logReportSent, logReportGenerated, getGeneratedReport, getCachedReportData, setCachedReportData, persistAeoRuns, saveAeoSnapshot, latestEarlierAeoProbe } from '../../lib/supabase.js';
+import { listAeoSnapshots, logReportSent, logReportGenerated, getGeneratedReport, getCachedReportData, setCachedReportData, persistAeoRuns, saveAeoSnapshot, latestEarlierAeoProbe, updateClientFields } from '../../lib/supabase.js';
 import {
   ALICE_SEO_SYSTEM, MICROSITE_SEO_SYSTEM, QA_SEO_SYSTEM,
   ALICE_AEO_SYSTEM, MICROSITE_AEO_SYSTEM, QA_AEO_SYSTEM,
@@ -132,6 +132,7 @@ function fmtEta(ms) {
 export default function MonthlyReport({ initialMonth }) {
   const client = useClients(s => s.current());
   const saveClient = useClients(s => s.save);
+  const loadClients = useClients(s => s.load);
   // Opens on the month the dashboard was showing, so a report generated from
   // a card is logged under the month the operator was looking at.
   const [month, setMonth] = useState(initialMonth || previousMonth());
@@ -423,11 +424,13 @@ export default function MonthlyReport({ initialMonth }) {
             try {
               const email = await getCurrentEmail();
               if (email) {
-                const patch = { ...c };
+                // Only the account fields, never the whole row: a full save
+                // from this copy could revert a property set since it loaded.
+                const patch = {};
                 if (!c.google_account_email) patch.google_account_email = email;
                 if (needsGa4 && !c.ga4_account_email) patch.ga4_account_email = email;
                 if (needsGsc && !c.gsc_account_email) patch.gsc_account_email = email;
-                await saveClient(patch);
+                if (Object.keys(patch).length) { await updateClientFields(c.id, patch); await loadClients(); }
               }
             } catch {}
           }
@@ -893,14 +896,15 @@ export default function MonthlyReport({ initialMonth }) {
                         // deliberately bound to different accounts must not
                         // have that collapsed by a generic re-auth.
                         const prev = client.google_account_email || '';
-                        const patch = { ...client, google_account_email: email };
+                        const patch = { google_account_email: email };
                         if (!client.ga4_account_email || client.ga4_account_email === prev) {
                           patch.ga4_account_email = email;
                         }
                         if (!client.gsc_account_email || client.gsc_account_email === prev) {
                           patch.gsc_account_email = email;
                         }
-                        await saveClient(patch);
+                        await updateClientFields(client.id, patch);
+                        await loadClients();
                       }
                     } catch {}
                     autoFetchMetrics(client, month, true);

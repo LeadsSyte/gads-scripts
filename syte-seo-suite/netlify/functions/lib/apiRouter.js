@@ -241,6 +241,13 @@ async function patchClient(ctx) {
   const client = await clientOr404(ctx);
   const fields = pickClientFields(ctx.body);
   if (!Object.keys(fields).length) throw bad('Nothing to update.');
+  // A saved Search Console / GA4 property is locked (src/lib/clientLocks.js):
+  // the API can set or change one, never blank it.
+  for (const k of ['gsc_property', 'ga4_property_id']) {
+    if (k in fields && !String(fields[k] ?? '').trim() && String(client[k] ?? '').trim()) {
+      throw bad('`' + k + '` is locked once set; it can only be cleared in the suite (Edit Client → Google Connections).');
+    }
+  }
   if (fields.publishing_profile) fields.publishing_profile = { ...(client.publishing_profile || {}), ...fields.publishing_profile };
   const rows = await ctx.db.update('syte_suite_clients', { id: client.id }, { ...fields, updated_at: new Date(ctx.now()).toISOString() });
   return stripClientSecrets(rows[0] || { ...client, ...fields });
