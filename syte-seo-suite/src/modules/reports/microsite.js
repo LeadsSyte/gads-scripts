@@ -107,13 +107,15 @@ function renderKeywordSections(rd) {
       </tr>
     </thead>`;
 
-  const sectionTable = (rows, title, subtitle, accent, max = 25) => {
+  // count: the bucket's true size (the stored rows can be capped — see
+  // slimReportData in keywordBuckets.js).
+  const sectionTable = (rows, title, subtitle, accent, max = 25, count = rows.length) => {
     if (!rows.length) return '';
     return `
       <section>
         <h2 style="display:flex;align-items:center;gap:10px;">
           <span>${title}</span>
-          <span style="font-family:'JetBrains Mono',monospace;font-size:14px;color:${accent};background:${accent}1a;border:1px solid ${accent}40;padding:2px 10px;border-radius:6px;">${rows.length}</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:14px;color:${accent};background:${accent}1a;border:1px solid ${accent}40;padding:2px 10px;border-radius:6px;">${count}</span>
         </h2>
         <p style="color:var(--muted);font-size:13px;margin-bottom:14px;">${subtitle}</p>
         <table class="data-table" style="width:100%;border-collapse:collapse;font-size:12px;">
@@ -147,10 +149,10 @@ function renderKeywordSections(rd) {
 
   return [
     headWinsHtml,
-    sectionTable(buckets.top3,     'Top 3 Rankings',     `All ${buckets.counts.top3} keywords ranking in positions 1-3 on Google. Head terms first, then by impressions.`, 'var(--green)', 200),
-    sectionTable(buckets.top10,    'Top 10 Rankings',    `All ${buckets.counts.top10} keywords on page 1 (positions 4-10). Head terms flagged.`, 'var(--accent)', 200),
-    sectionTable(buckets.improved, 'Most Improved',      `${buckets.counts.improved} keywords with position gains of 0.5+ vs last month. Sorted by improvement size.`, 'var(--green)', 150),
-    sectionTable(buckets.striking, 'Striking Distance',  `${buckets.counts.striking} page-2 keywords (positions 11-20) — the queries closest to breaking into the top 10. Highest-impact next push.`, 'var(--orange)', 100),
+    sectionTable(buckets.top3,     'Top 3 Rankings',     `All ${buckets.counts.top3} keywords ranking in positions 1-3 on Google. Head terms first, then by impressions.`, 'var(--green)', 200, buckets.counts.top3),
+    sectionTable(buckets.top10,    'Top 10 Rankings',    `All ${buckets.counts.top10} keywords on page 1 (positions 4-10). Head terms flagged.`, 'var(--accent)', 200, buckets.counts.top10),
+    sectionTable(buckets.improved, 'Most Improved',      `${buckets.counts.improved} keywords with position gains of 0.5+ vs last month. Sorted by improvement size.`, 'var(--green)', 150, buckets.counts.improved),
+    sectionTable(buckets.striking, 'Striking Distance',  `${buckets.counts.striking} page-2 keywords (positions 11-20) — the queries closest to breaking into the top 10. Highest-impact next push.`, 'var(--orange)', 100, buckets.counts.striking),
     buckets.branded.length > 0 ? `
       <section>
         <h2 style="display:flex;align-items:center;gap:10px;"><span>Branded Queries</span>

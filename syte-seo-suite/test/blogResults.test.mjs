@@ -28,6 +28,10 @@ const PATCHED = SRC
     "from '" + pathToFileURL(path.join(__dirname, '../src/modules/reports/aeoHistoryInsert.js')).href + "';"
   )
   .replace(
+    "from '../modules/reports/keywordBuckets.js';",
+    "from '" + pathToFileURL(path.join(__dirname, '../src/modules/reports/keywordBuckets.js')).href + "';"
+  )
+  .replace(
     "from './clientLocks.js';",
     "from '" + pathToFileURL(path.join(__dirname, '../src/lib/clientLocks.js')).href + "';"
   )

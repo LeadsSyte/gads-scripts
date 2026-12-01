@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { lockGoogleFields } from './clientLocks.js';
+import { slimReportData } from '../modules/reports/keywordBuckets.js';
 import { insertDroppingUnknownColumns } from '../modules/reports/aeoHistoryInsert.js';
 import { dropPhantomImpls } from './phantomImpls.js';
 
@@ -747,6 +748,8 @@ async function dbUpsertGenerated(payload) {
 export async function logReportGenerated(row) {
   const payload = {
     ...row,
+    // Stored slim — the full keyword list made the write time out.
+    ...(row.report_data ? { report_data: slimReportData(row.report_data) } : {}),
     // Rows are keyed by report type; default keeps pre-split callers working.
     report_type: row.report_type || 'full',
     generated_at: row.generated_at || new Date().toISOString()
@@ -1688,6 +1691,7 @@ export async function getCachedReportData(clientId, month) {
 
 export async function setCachedReportData(clientId, month, reportData) {
   assertClientId(clientId, 'setCachedReportData');
+  reportData = slimReportData(reportData);
   if (supabase) {
     const { data: existing } = await supabase
       .from('syte_suite_report_cache')

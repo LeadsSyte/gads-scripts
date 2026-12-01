@@ -89,7 +89,7 @@ function KeywordBuckets({ data }) {
   return (
     <div style={{ marginBottom: 16 }}>
       <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--text-dim)', margin: '0 0 14px' }}>
-        Keyword Performance — {keywords.length} non-branded keywords across {b.counts.total} total
+        Keyword Performance — {b.counts.eligible ?? keywords.length} non-branded keywords across {b.counts.total} total
       </div>
 
       {head.length > 0 && (

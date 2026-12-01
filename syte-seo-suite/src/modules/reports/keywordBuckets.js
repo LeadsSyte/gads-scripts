@@ -298,3 +298,33 @@ export function mergeProbeQueries(existingRaw, newQueries) {
   }
   return { merged: merged.join('\n'), addedCount: added, totalCount: merged.length };
 }
+
+// The copy of a month's report data that gets STORED (generated-report log
+// and report cache). Search Console can return 10,000 keywords, each with its
+// classification, and the buckets copy most of them again — several MB of
+// JSON per write. With a few reports saving at once that ran past
+// Supabase's statement timeout ("Could not save the report: canceling
+// statement due to statement timeout"). Everything shown is kept: the
+// report renders at most 200 rows per bucket and 60 keywords in full detail,
+// and every count stays exact (keywordBuckets.counts, keywords_total).
+export const STORED_KEYWORDS = 1000;
+export const STORED_BUCKET_ROWS = 200;
+
+export function slimReportData(data) {
+  if (!data || typeof data !== 'object') return data;
+  const out = { ...data };
+  if (Array.isArray(data.keywords) && data.keywords.length > STORED_KEYWORDS) {
+    // Already sorted by impressions (reportData.js); keep the top.
+    out.keywords = data.keywords.slice(0, STORED_KEYWORDS);
+    out.keywords_total = data.keywords_total ?? data.keywords.length;
+  }
+  const b = data.keywordBuckets;
+  if (b && typeof b === 'object') {
+    const nb = { ...b };
+    for (const k of Object.keys(b)) {
+      if (Array.isArray(b[k]) && b[k].length > STORED_BUCKET_ROWS) nb[k] = b[k].slice(0, STORED_BUCKET_ROWS);
+    }
+    out.keywordBuckets = nb;
+  }
+  return out;
+}
