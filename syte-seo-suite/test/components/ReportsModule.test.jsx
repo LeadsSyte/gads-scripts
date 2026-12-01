@@ -27,6 +27,10 @@ vi.mock('../../src/modules/reports/AEOSnapshot.jsx', () => ({
 vi.mock('../../src/modules/reports/ReportsHistory.jsx', () => ({
   default: () => <div data-testid="reports-history">History Module</div>
 }));
+// The bulk panel has its own test (BulkReportsPanel.test.jsx).
+vi.mock('../../src/modules/reports/BulkReportsPanel.jsx', () => ({
+  default: () => <div data-testid="bulk-reports">Bulk</div>
+}));
 vi.mock('../../src/modules/reports/MonthlyReport.jsx', () => ({
   default: () => <div data-testid="monthly-report">Monthly Report Module</div>
 }));
