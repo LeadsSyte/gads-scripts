@@ -18,7 +18,47 @@ const STALE_MS = 20 * 60 * 1000;
 export async function handler(event) {
   const auth = await authorize(fromEvent(event));
   if (!auth.ok) { console.error('[report-run-background] unauthorized call'); return { statusCode: auth.status }; }
-  if (state && state.status !== 'skipped') {
+  let body;
+  try { body = JSON.parse(event.body || '{}'); } catch { return { statusCode: 400 }; }
+  // notify: false — a bulk run from the Monthly Reports board, where the
+  // operator is watching every client's status; skip the per-client email.
+  const { clientId, force = false, notify = true } = body;
+  const month = /^\d{4}-\d{2}$/.test(body.month || '') ? body.month : reportMonthFor();
+  if (!clientId) return { statusCode: 400 };
+
+  const supabase = getServerSupabase();
+  const base = (process.env.URL || 'https://syte-seo-suite.netlify.app').replace(/\/+$/, '');
+  installServerGoogleFetch(supabase);
+  let state = null;
+  let client = null;
+  try {
+    client = await loadClient(supabase, clientId);
+    const prev = await loadReportState(supabase, clientId);
+    const running = prev && ['queued', 'fetching', 'writing', 'checking'].includes(prev.status);
+    if (running && Date.now() - new Date(prev.updated_at).getTime() < STALE_MS) return { statusCode: 202 };
+    state = newReportState(client, month);
+    await saveReportState(supabase, state);
+
+    await runReportScan(client, state, {
+      fetchData: (c, y, m) => fetchReportData(c, y, m),
+      loadWork: c => loadWork(supabase, c),
+      loadExisting: (c, m) => loadExistingReport(supabase, c, m),
+      complete: claudeCompleteServer,
+      checkReport: ({ system, user }) => openaiJson({ system, user, max_tokens: 900 }),
+      saveGenerated: row => saveGeneratedReport(supabase, row),
+      saveCache: (c, m, d) => saveReportCache(supabase, c, m, d),
+      saveState: s => saveReportState(supabase, s)
+    }, { force });
+  } catch (e) {
+    console.error('[report] failed:', e.message);
+    if (state) {
+      state.status = 'failed';
+      state.error = String(e.message || e).slice(0, 400);
+      state.updated_at = new Date().toISOString();
+      try { await saveReportState(supabase, state); } catch { /* nothing more */ }
+    }
+  }
+  if (state && state.status !== 'skipped' && notify !== false) {
     try {
       const to = await reportRecipients(supabase);
       if (to.length) {

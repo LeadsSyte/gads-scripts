@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { lockGoogleFields } from './clientLocks.js';
 import { insertDroppingUnknownColumns } from '../modules/reports/aeoHistoryInsert.js';
 import { dropPhantomImpls } from './phantomImpls.js';
 
@@ -56,13 +57,16 @@ function explainMissingColumn(error) {
   return file ? new Error(`The "${m[1]}" field needs a database update: run ${file} in the Supabase SQL Editor, then save again.`) : error;
 }
 
-export async function upsertClient(client) {
+// opts.googleFields: true only from the client editor. Without it an update
+// leaves the Search Console / GA4 connection fields as they are in the
+// database — see lib/clientLocks.js for why.
+export async function upsertClient(client, opts = {}) {
   if (supabase) {
     const payload = { ...client, updated_at: new Date().toISOString() };
     if (payload.id) {
       const { data, error } = await supabase
         .from('syte_suite_clients')
-        .update(payload)
+        .update(lockGoogleFields(payload, opts))
         .eq('id', payload.id)
         .select()
         .single();
@@ -80,7 +84,7 @@ export async function upsertClient(client) {
   const list = JSON.parse(localStorage.getItem(LS_PREFIX + 'clients') || '[]');
   if (client.id) {
     const idx = list.findIndex(c => c.id === client.id);
-    if (idx >= 0) list[idx] = { ...list[idx], ...client };
+    if (idx >= 0) list[idx] = { ...list[idx], ...lockGoogleFields(client, opts) };
   } else {
     client.id = crypto.randomUUID();
     client.created_at = new Date().toISOString();

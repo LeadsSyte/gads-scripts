@@ -38,8 +38,9 @@ export const useClients = create((set, get) => ({
     set({ selectedId: id });
   },
 
-  async save(client) {
-    const saved = await upsertClient(client);
+  // opts.googleFields: see upsertClient — only the client editor passes it.
+  async save(client, opts) {
+    const saved = await upsertClient(client, opts);
     await get().load();
     if (saved?.id) get().select(saved.id);
     return saved;

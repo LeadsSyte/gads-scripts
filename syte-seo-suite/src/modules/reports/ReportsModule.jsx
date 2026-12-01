@@ -6,6 +6,7 @@ import Baseline from './Baseline.jsx';
 import ReportsHistory from './ReportsHistory.jsx';
 import MarkEmailedModal from './MarkEmailedModal.jsx';
 import DevExport from './DevExport.jsx';
+import BulkReportsPanel from './BulkReportsPanel.jsx';
 import { listSentReports, listGeneratedReports, syncGeneratedLocal } from '../../lib/supabase.js';
 import { previousMonthKey, monthKeyLabel, selectableMonthKeys } from './reportMonths.js';
 
@@ -326,6 +327,10 @@ export default function ReportsModule({ sub }) {
             </React.Fragment>
           ))}.
         </div>
+      )}
+
+      {allClients.length > 0 && (
+        <BulkReportsPanel clients={allClients} month={monthKey} generated={allGenerated} onChanged={loadStatus} />
       )}
 
       {renderSection('Generated — awaiting send', buckets.generated, 'generated', 'Microsite built but not yet marked sent')}

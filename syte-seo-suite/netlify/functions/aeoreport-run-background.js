@@ -29,7 +29,7 @@ export async function handler(event) {
   if (!auth.ok) { console.error('[aeoreport-run-background] unauthorized call'); return { statusCode: auth.status }; }
   let body;
   try { body = JSON.parse(event.body || '{}'); } catch { return { statusCode: 400 }; }
-  const { clientId, force = false, hop = 0 } = body;
+  const { clientId, force = false, hop = 0, notify = true } = body;
   const month = /^\d{4}-\d{2}$/.test(body.month || '') ? body.month : reportMonthFor();
   if (!clientId) return { statusCode: 400 };
 
@@ -61,6 +61,8 @@ export async function handler(event) {
       if (!prev || prev.month !== month || !ACTIVE.includes(prev.status)) return { statusCode: 202 };
       state = prev;
     }
+    // notify: false (a bulk run) rides on the state so later hops honour it.
+    if (hop === 0) state.notify = notify !== false;
     state.hops = hop;
     await saveAeoReportState(supabase, state);
 
@@ -99,7 +101,7 @@ export async function handler(event) {
       try { await saveAeoReportState(supabase, state); } catch { /* nothing more */ }
     }
   }
-  if (state && state.status !== 'skipped') {
+  if (state && state.status !== 'skipped' && state.notify !== false) {
     try {
       const to = await reportRecipients(supabase);
       if (to.length) {
