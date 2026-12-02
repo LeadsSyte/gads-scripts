@@ -129,6 +129,17 @@ function fmtEta(ms) {
   return m > 0 ? `~${m}m ${s % 60}s left` : `~${s}s left`;
 }
 
+// The month's saved SEO and AEO reports. Rows logged before the SEO/AEO
+// split carry report_type 'full' and stand in for the SEO report.
+async function loadSavedPair(clientId, month) {
+  const [seo, full, aeo] = await Promise.all([
+    getGeneratedReport(clientId, month, 'seo').catch(() => null),
+    getGeneratedReport(clientId, month, 'full').catch(() => null),
+    getGeneratedReport(clientId, month, 'aeo').catch(() => null)
+  ]);
+  return { seo: seo || full || null, aeo: aeo || null };
+}
+
 export default function MonthlyReport({ initialMonth }) {
   const client = useClients(s => s.current());
   const saveClient = useClients(s => s.save);
@@ -187,6 +198,8 @@ export default function MonthlyReport({ initialMonth }) {
   const probeStartRef = useRef(0); // wall-clock start of the AEO probe, for ETA
 
   const [savedReportLoaded, setSavedReportLoaded] = useState(false);
+  // This month's saved reports, one per type: { seo, aeo } (rows or null).
+  const [savedReports, setSavedReports] = useState({ seo: null, aeo: null });
 
   // When client / month changes: rehydrate any previously-generated report
   // (so review mode shows up without regenerating), then fetch fresh GA4 +
@@ -204,38 +217,67 @@ export default function MonthlyReport({ initialMonth }) {
     if (!client?.id) return;
     setWorkSummary(getWorkSummary(client.id, month));
 
+    setSavedReports({ seo: null, aeo: null });
     let cancelled = false;
     (async () => {
-      const saved = await getGeneratedReport(client.id, month).catch(() => null);
+      // A month holds an SEO and an AEO report side by side. Load both, so
+      // generating (or opening) one never hides the other — the review
+      // screen switches between them.
+      const both = await loadSavedPair(client.id, month);
       if (cancelled) return;
-      // Microsite JSON is required to render the iframe preview, so review
-      // mode only kicks in if at least that survived the save.
-      if (saved?.microsite_json) {
-        setMicroJson(saved.microsite_json);
-        setEmail({ subject: saved.email_subject || '', body: saved.email_body || '' });
-        if (saved.qa) setQa(saved.qa);
-        if (saved.aeo_probe) setLiveAeoProbe(saved.aeo_probe);
-        // 'full' is the pre-split type; those were SEO-led, so they load
-        // into the SEO view.
-        setAeoOnly(saved.report_type === 'aeo');
-        if (saved.microsite_html_override) setHtmlOverride(saved.microsite_html_override);
-        // Saved snapshot of report_data wins over a live fetch — the
-        // generated copy was written against this data and the numbers
-        // would mismatch otherwise.
-        if (saved.report_data) {
-          setReportData(saved.report_data);
-          setFetchStatus('Loaded saved report from ' + new Date(saved.generated_at || saved.created_at || Date.now()).toLocaleDateString());
-        } else {
-          autoFetchMetrics(client, month);
-        }
-        setPhase('review');
-        setSavedReportLoaded(true);
-      } else {
-        autoFetchMetrics(client, month);
+      setSavedReports(both);
+      // Open the one generated most recently, as before.
+      const pick = [both.seo, both.aeo].filter(Boolean)
+        .sort((a, b) => String(b.generated_at || '').localeCompare(String(a.generated_at || '')))[0];
+      if (!applySaved(pick)) autoFetchMetrics(client, month);
+      else if (pick === both.aeo) {
+        // The AEO report is on screen; the SEO figures are still needed for
+        // the SEO report (Generate / switching to it).
+        if (both.seo?.report_data) setReportData(both.seo.report_data);
+        else autoFetchMetrics(client, month);
       }
     })();
     return () => { cancelled = true; };
   }, [client?.id, month, reloadKey]);
+
+  // Put a saved report on screen. Returns false when it has no microsite to
+  // render (review mode needs at least that).
+  function applySaved(saved) {
+    if (!saved?.microsite_json) return false;
+    setMicroJson(saved.microsite_json);
+    setEmail({ subject: saved.email_subject || '', body: saved.email_body || '' });
+    setQa(saved.qa || null);
+    setSent(false);
+    setEditingMicro(false);
+    // 'full' is the pre-split type; those were SEO-led, so they load into
+    // the SEO view.
+    const isAeo = saved.report_type === 'aeo';
+    setAeoOnly(isAeo);
+    setHtmlOverride(saved.microsite_html_override || null);
+    if (isAeo) {
+      setLiveAeoProbe(saved.aeo_probe || null);
+    } else if (saved.report_data) {
+      // Saved snapshot of report_data wins over a live fetch — the generated
+      // copy was written against this data and the numbers would mismatch
+      // otherwise.
+      setReportData(saved.report_data);
+      setFetchStatus('Loaded saved report from ' + new Date(saved.generated_at || saved.created_at || Date.now()).toLocaleDateString());
+    } else {
+      autoFetchMetrics(client, month);
+    }
+    setPhase('review');
+    setSavedReportLoaded(true);
+    return true;
+  }
+
+  // Switch the review screen to the other report type. Re-reads it, so an
+  // edit or regenerate made since the page opened is what shows.
+  async function showSaved(type) {
+    if (!client?.id) return;
+    const fresh = await loadSavedPair(client.id, month).catch(() => null);
+    if (fresh) setSavedReports(fresh);
+    applySaved((fresh || savedReports)[type]);
+  }
 
   useEffect(() => {
     if (!client) { setAeoSnap(null); setPreviousAeoSnap(null); setWorkSummary(null); return; }
@@ -571,6 +613,8 @@ export default function MonthlyReport({ initialMonth }) {
     if (!client) return;
     setErr(''); setEmail({ subject: '', body: '' }); setMicroJson(null); setQa(null); setSent(false); setLiveAeoProbe(null);
     setAeoOnly(true); setProbeWarnings([]);
+    // Hand edits belong to the report they were made on, not this new one.
+    setHtmlOverride(null); setEditingMicro(false);
 
     try {
       // Step 1: Run AEO probe
@@ -621,7 +665,9 @@ export default function MonthlyReport({ initialMonth }) {
         microsite_json: gen.micro,
         qa: gen.qa || null,
         aeo_probe: probeResult,
-        report_data: null
+        report_data: null,
+        // A regenerated report replaces any hand-edited copy of the old one.
+        microsite_html_override: null
       });
 
       setPhase('review');
@@ -648,6 +694,7 @@ export default function MonthlyReport({ initialMonth }) {
 
     setErr(''); setEmail({ subject: '', body: '' }); setMicroJson(null); setQa(null); setSent(false);
     setAeoOnly(false); setProbeWarnings([]); setLiveAeoProbe(null);
+    setHtmlOverride(null); setEditingMicro(false);
 
     try {
       // Alice email → microsite JSON → QA (advisory), shared with the
@@ -676,7 +723,9 @@ export default function MonthlyReport({ initialMonth }) {
         email_body: parsed.body || aliceText,
         microsite_json: microObj,
         qa: qaObj || null,
-        report_data: reportData
+        report_data: reportData,
+        // A regenerated report replaces any hand-edited copy of the old one.
+        microsite_html_override: null
       });
 
       setPhase('review');
@@ -753,6 +802,10 @@ export default function MonthlyReport({ initialMonth }) {
     try {
       const res = await logReportGenerated(payload);
       setSaveWarning(res?.save_warning || '');
+      // Keep the side-by-side pair current, so the switch on the review
+      // screen offers the report just made alongside the other type.
+      const type = payload.report_type === 'aeo' ? 'aeo' : 'seo';
+      setSavedReports(prev => ({ ...prev, [type]: { ...(prev[type] || {}), ...payload, ...(res || {}) } }));
       return res;
     } catch (e) {
       setSaveWarning('This report could not be saved: ' + (e?.message || String(e)));
@@ -1272,7 +1325,27 @@ export default function MonthlyReport({ initialMonth }) {
       {phase === 'review' && (
         <>
           <div className="card" style={{ marginBottom: 14, borderColor: aeoOnly ? 'var(--mod-aeo)' : ACCENT }}>
-            <strong>Reviewing: {aeoOnly ? 'AEO Report' : 'SEO Report'} — {monthLabel(month)}</strong>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <strong>Reviewing: {aeoOnly ? 'AEO Report' : 'SEO Report'} — {monthLabel(month)}</strong>
+              {/* Both reports are kept for the month; switch between them. */}
+              <div className="row" style={{ gap: 6 }} role="group" aria-label="Report type">
+                {[['seo', 'SEO report'], ['aeo', 'AEO report']].map(([type, label]) => {
+                  const current = (type === 'aeo') === aeoOnly;
+                  const has = !!savedReports[type]?.microsite_json;
+                  return (
+                    <button key={type} type="button"
+                      className={current ? 'primary' : 'ghost'}
+                      aria-pressed={current}
+                      disabled={current || !has}
+                      title={has ? '' : 'No ' + label + ' generated for ' + monthLabel(month) + ' yet'}
+                      onClick={() => showSaved(type)}
+                      style={{ fontSize: 11, padding: '4px 10px' }}>
+                      {label}{!has && !current ? ' — not generated' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
               {aeoOnly
                 ? 'AI visibility only. Generate the SEO report separately for organic performance.'

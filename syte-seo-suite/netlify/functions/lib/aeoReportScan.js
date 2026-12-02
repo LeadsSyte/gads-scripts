@@ -286,7 +286,9 @@ export async function runAeoReportScan(client, state, deps, { force = false } = 
     microsite_json: gen.micro,
     qa: { ...(gen.qa || {}), independent_check: check, generated_by: 'AEO Report Autopilot', compared_with: prev?.month || null },
     aeo_probe: probe,
-    report_data: null
+    report_data: null,
+    // A rebuilt report replaces any hand-edited copy of the old one.
+    microsite_html_override: null
   });
   await deps.saveCarry(client, null);
 

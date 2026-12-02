@@ -221,7 +221,9 @@ export async function runReportScan(client, state, deps, { force = false } = {})
     microsite_json: gen.micro,
     // The independent check rides on the qa blob (no schema change needed).
     qa: { ...(gen.qa || {}), independent_check: check, generated_by: 'Report Autopilot' },
-    report_data: data
+    report_data: data,
+    // A rebuilt report replaces any hand-edited copy of the old one.
+    microsite_html_override: null
   });
   state.status = 'done';
   state.qa_score = gen.qa?.overallScore || null;

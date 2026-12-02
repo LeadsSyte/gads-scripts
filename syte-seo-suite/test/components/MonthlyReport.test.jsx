@@ -8,7 +8,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeEach, afterAll } from 'vitest';
 
 const mockClaudeComplete = vi.fn();
 let mockEarlierProbe = vi.fn(async () => null);
@@ -209,5 +209,51 @@ describe('MonthlyReport — AEO month on month', () => {
     render(<MonthlyReport />);
     await userEvent.click(await screen.findByRole('button', { name: /Generate AEO Report/i }));
     await waitFor(() => expect(payloadOf()).toMatch(/first AEO SNAPSHOT/), { timeout: 8000 });
+  });
+});
+
+// Chris: "If it has the SEO report run and I run the AEO one it removes the
+// SEO one and vice versa." Both are kept for the month; the review screen
+// opens the newest and switches between the two.
+describe('MonthlyReport — SEO and AEO side by side', () => {
+  const month = previousMonthKey();
+  const seoRow = {
+    client_id: 'c1', month, report_type: 'seo', generated_at: month + '-28T08:00:00Z',
+    email_subject: 'Acme SEO — the month in search', email_body: 'Organic body',
+    microsite_json: { clientName: 'Acme', headline: 'SEO headline' }, report_data: goodData()
+  };
+  const aeoRow = {
+    client_id: 'c1', month, report_type: 'aeo', generated_at: month + '-28T09:00:00Z',
+    email_subject: 'Acme in AI answers', email_body: 'AEO body',
+    microsite_json: { clientName: 'Acme', headline: 'AEO headline' }, aeo_probe: null, report_data: null
+  };
+  let rows;
+  beforeEach(async () => {
+    const sb = await import('../../src/lib/supabase.js');
+    sb.getGeneratedReport.mockImplementation(async (_id, _m, type) => rows.find(r => r.report_type === type) || null);
+  });
+  afterAll(async () => {
+    const sb = await import('../../src/lib/supabase.js');
+    sb.getGeneratedReport.mockReset(); sb.getGeneratedReport.mockResolvedValue(null);
+  });
+
+  test('opens the newest and switches to the other without losing either', async () => {
+    rows = [seoRow, aeoRow];
+    const u = userEvent.setup();
+    render(<MonthlyReport />);
+    await waitFor(() => expect(screen.getByText(/Reviewing: AEO Report/)).toBeInTheDocument());
+    expect(screen.getByDisplayValue('Acme in AI answers')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'SEO report' }));
+    await waitFor(() => expect(screen.getByText(/Reviewing: SEO Report/)).toBeInTheDocument());
+    expect(screen.getByDisplayValue('Acme SEO — the month in search')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'AEO report' }));
+    await waitFor(() => expect(screen.getByText(/Reviewing: AEO Report/)).toBeInTheDocument());
+  });
+
+  test('a report logged before the split opens as the SEO report', async () => {
+    rows = [{ ...seoRow, report_type: 'full' }];
+    render(<MonthlyReport />);
+    await waitFor(() => expect(screen.getByText(/Reviewing: SEO Report/)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /AEO report — not generated/ })).toBeDisabled();
   });
 });
