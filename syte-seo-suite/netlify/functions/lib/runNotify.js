@@ -4,6 +4,7 @@
 // Never fails the run; the outcome is kept on the state for the panel.
 
 import { reportRecipients, sendReport, buildTechSummaryEmail, buildAeoSummaryEmail } from './reportEmail.js';
+import { internalHeaders } from './requireAuth.js';
 import { loadTechFixes, saveTechState } from './techStore.js';
 import { loadAeoFixes, saveAeoState } from './aeoStore.js';
 import { signedUrl } from './previewSig.js';
@@ -37,10 +38,10 @@ export function emailAeoSummary(supabase, client, state, base) {
 // Hand the finished run to the fix function, which applies what it can and
 // then sends the email itself. Returns false when the hand-off failed (the
 // caller then sends the plain summary).
-export async function startAutoFixes(fnName, clientId, base, auth) {
+export async function startAutoFixes(fnName, clientId, base) {
   try {
     const r = await fetch(base + '/.netlify/functions/' + fnName, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Suite-Auth': auth },
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...internalHeaders() },
       body: JSON.stringify({ clientId, action: 'auto_all', by: 'schedule' }),
       signal: AbortSignal.timeout(15000)
     });

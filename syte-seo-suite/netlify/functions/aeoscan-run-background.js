@@ -8,7 +8,7 @@ import { runAeoScan, newAeoState } from './lib/aeoScan.js';
 import { installDomParser } from './lib/techScan.js';
 import { claudeCompleteServer, openaiJson } from './lib/serverAi.js';
 import { getServerSupabase } from './lib/serverSupabase.js';
-import { installServerAuthGlobals, authorize, fromEvent } from './lib/requireAuth.js';
+import { installServerAuthGlobals, authorize, fromEvent, internalHeaders } from './lib/requireAuth.js';
 import { fetchGscPages } from './lib/serverGsc.js';
 import { loadClient } from './lib/autopilotStore.js';
 import { fetchLiveHtml } from './lib/techStore.js';
@@ -68,12 +68,12 @@ export async function handler(event) {
     if (more) {
       if (hop + 1 > MAX_HOPS) throw new Error('Stopped after ' + MAX_HOPS + ' continuations');
       await fetch(base + '/.netlify/functions/aeoscan-run-background', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Suite-Auth': required },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...internalHeaders() },
         body: JSON.stringify({ clientId, hop: hop + 1 })
       });
     } else {
       const auto = state.status === 'done' && getPublishingProfile(client).aeofix_auto;
-      if (!auto || !(await startAutoFixes('aeofix-background', clientId, base, required))) {
+      if (!auto || !(await startAutoFixes('aeofix-background', clientId, base))) {
         if (await autoSendToBot(supabase, client, 'aeo', state, { getPublishingProfile, loadFixes: loadAeoFixes, keyOf: fixKey, hasSite: c => hasWordPress(c) || hasShopify(c) })) await saveAeoState(supabase, state).catch(() => {});
         await emailAeoSummary(supabase, client, state, base);
       }

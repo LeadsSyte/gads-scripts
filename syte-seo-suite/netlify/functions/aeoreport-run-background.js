@@ -9,7 +9,7 @@ import { runAeoReportScan, newAeoReportState } from './lib/aeoReportScan.js';
 import { reportMonthFor } from './lib/reportScan.js';
 import { claudeCompleteServer, openaiJson } from './lib/serverAi.js';
 import { getServerSupabase } from './lib/serverSupabase.js';
-import { installServerAuthGlobals, authorize, fromEvent } from './lib/requireAuth.js';
+import { installServerAuthGlobals, authorize, fromEvent, internalHeaders } from './lib/requireAuth.js';
 import { loadClient } from './lib/autopilotStore.js';
 import {
   serverEngines, serverExtract, groundClientServer, saveClientProbes, loadExistingAeoReport, loadPreviousAeo,
@@ -87,7 +87,7 @@ export async function handler(event) {
     if (more) {
       if (hop + 1 > MAX_HOPS) throw new Error('Stopped after ' + MAX_HOPS + ' continuations — the census is taking too long.');
       await fetch(base + '/.netlify/functions/aeoreport-run-background', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Suite-Auth': required },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...internalHeaders() },
         body: JSON.stringify({ clientId, month, hop: hop + 1 })
       });
       return { statusCode: 202 };

@@ -112,10 +112,13 @@ export default function GoogleConnectionsPicker({
   const [gscLoading, setGscLoading] = useState(false);
   const [ga4Err, setGa4Err] = useState('');
   const [gscErr, setGscErr] = useState('');
+  // Sign-in / Switch account errors (they called setErr, which didn't exist,
+  // so both buttons threw before doing anything).
+  const [authErr, setErr] = useState('');
   const [ga4ApiErrors, setGa4ApiErrors] = useState([]);
   const [gscApiErrors, setGscApiErrors] = useState([]);
   const loading = ga4Loading || gscLoading;
-  const err = [ga4Err, gscErr].filter(Boolean).join(' · ');
+  const err = [authErr, ga4Err, gscErr].filter(Boolean).join(' · ');
   const apiErrors = useMemo(() => [...ga4ApiErrors, ...gscApiErrors], [ga4ApiErrors, gscApiErrors]);
 
   // Manual entry fallbacks

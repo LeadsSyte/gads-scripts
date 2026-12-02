@@ -8,7 +8,7 @@
 import { runTechScan, newTechState, realCrawl } from './lib/techScan.js';
 import { claudeCompleteServer, openaiJson } from './lib/serverAi.js';
 import { getServerSupabase } from './lib/serverSupabase.js';
-import { installServerAuthGlobals, authorize, fromEvent } from './lib/requireAuth.js';
+import { installServerAuthGlobals, authorize, fromEvent, internalHeaders } from './lib/requireAuth.js';
 import { fetchGscPages } from './lib/serverGsc.js';
 import { loadClient } from './lib/autopilotStore.js';
 import { loadTechHistory, replaceOpenTasks, loadTechState, saveTechState, fetchLiveHtml, fetchPlainText } from './lib/techStore.js';
@@ -66,12 +66,12 @@ export async function handler(event) {
     if (more) {
       if (hop + 1 > MAX_HOPS) throw new Error('Stopped after ' + MAX_HOPS + ' continuations');
       await fetch(base + '/.netlify/functions/techscan-run-background', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Suite-Auth': required },
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...internalHeaders() },
         body: JSON.stringify({ clientId, hop: hop + 1 })
       });
     } else {
       const auto = state.status === 'done' && getPublishingProfile(client).techfix_auto;
-      if (!auto || !(await startAutoFixes('techfix-background', clientId, base, required))) {
+      if (!auto || !(await startAutoFixes('techfix-background', clientId, base))) {
         // No automatic suite fixes: what the suite can't do goes to the Grok bot now
         // (techgrok_auto); with them, techfix-background does this when it finishes.
         if (await autoSendToBot(supabase, client, 'tech', state, { getPublishingProfile, loadFixes: loadTechFixes, hasSite: c => hasWordPress(c) || hasShopify(c) })) await saveTechState(supabase, state).catch(() => {});
