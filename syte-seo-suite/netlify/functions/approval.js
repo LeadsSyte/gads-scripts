@@ -11,6 +11,10 @@
 import { sendMail, mailTransport } from './lib/sendMail.js';
 import { createClient } from '@supabase/supabase-js';
 
+// HTML-escape a value for the pages and emails below. Was used without being
+// defined, so "Request changes" crashed for every client who clicked it.
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 export async function handler(event) {
   // Params come from the query string (GET links in the email) or, for the
   // Request-changes form submit, from an urlencoded POST body.

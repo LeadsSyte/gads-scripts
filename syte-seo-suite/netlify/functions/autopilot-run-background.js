@@ -9,7 +9,7 @@
 // as drafts, and approving clean drafts to go live, are per-client switches
 // (publishing_profile.autopilot_push / autopilot_publish), both off by default.
 
-import { authorize, fromEvent } from './lib/requireAuth.js';
+import { authorize, fromEvent, internalHeaders } from './lib/requireAuth.js';
 import { runAutopilotStep, newRunState, monthKey, CHECKER_SYSTEM, buildCheckerInput, normalizeCheck, autoApproveDeps } from './lib/autopilot.js';
 import { claudeCompleteServer, openaiJson } from './lib/serverAi.js';
 import { getServerSupabase } from './lib/serverSupabase.js';
@@ -140,7 +140,7 @@ export async function handler(event) {
       const base = process.env.URL || 'https://syte-seo-suite.netlify.app';
       await fetch(base + '/.netlify/functions/autopilot-run-background', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Suite-Auth': required },
+        headers: { 'Content-Type': 'application/json', ...internalHeaders() },
         body: JSON.stringify({ clientId, hop: hop + 1, mode: pushOnly ? 'push' : undefined })
       });
     }
