@@ -17,6 +17,8 @@ import {
 } from './triage.js';
 
 import TechAutopilotPanel from './TechAutopilotPanel.jsx';
+import { saveAs } from 'file-saver';
+import { collectLiveTechFixes, liveFixesCsv, liveFixesFilename } from '../../lib/liveFixesExport.js';
 
 export { taskDedupKey };
 import { upsertClient, listAllImplementations, replaceClientOpenTasks, loadTseoTasks, updateTseoTask, logImplementation, updateImplementation, listTseoRejections, saveTseoRejection } from '../../lib/supabase.js';
@@ -666,6 +668,7 @@ export default function TechnicalSEO({ sub }) {
   const months = useMemo(() => monthOptions(), []);
   const [selMonth, setSelMonth] = useState(new Date().toISOString().slice(0, 7));
   const currentMonth = selMonth;
+  const [liveClientId, setLiveClientId] = useState('');
   const monthLabel = months.find(m => m.value === selMonth)?.label || selMonth;
 
   const techClients = clients.filter(c => c.does_technical !== false);
@@ -849,6 +852,42 @@ export default function TechnicalSEO({ sub }) {
             );
           }}
         />
+
+        {/* Download what went live for one client in the selected month. */}
+        {(() => {
+          const dlClient = clients.find(c => c.id === (liveClientId || client?.id)) || null;
+          const liveRows = dlClient
+            ? collectLiveTechFixes({ implementations: techImpls, tasks, clientId: dlClient.id, monthKey: currentMonth })
+            : [];
+          return (
+            <div className="card" style={{ marginTop: 16 }}>
+              <strong>Download fixes that went live</strong>
+              <p className="muted" style={{ fontSize: 12, margin: '4px 0 10px' }}>
+                Every technical fix approved and live (verified on the page, or handed to the client's developer) for one client in the month picked above.
+              </p>
+              <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select value={dlClient?.id || ''} onChange={e => setLiveClientId(e.target.value)} style={{ minWidth: 220, fontSize: 12 }}>
+                  <option value="" disabled>Choose a client…</option>
+                  {[...clients].sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <select value={selMonth} onChange={e => setSelMonth(e.target.value)} style={{ width: 170, fontSize: 12 }}>
+                  {months.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                </select>
+                <button
+                  className="primary"
+                  disabled={!dlClient || liveRows.length === 0}
+                  style={{ background: ACCENT, borderColor: ACCENT, color: '#0a0a0c', fontSize: 12 }}
+                  onClick={() => saveAs(new Blob([liveFixesCsv(liveRows)], { type: 'text/csv;charset=utf-8' }), liveFixesFilename(dlClient.name, currentMonth))}
+                >
+                  Download CSV ({liveRows.length})
+                </button>
+                {dlClient && liveRows.length === 0 && (
+                  <span className="muted" style={{ fontSize: 12 }}>No fixes went live for {dlClient.name} in {monthLabel}.</span>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Task status counts */}
         <div style={{ borderTop: '1px solid var(--border)', marginTop: 20, paddingTop: 16 }}>
