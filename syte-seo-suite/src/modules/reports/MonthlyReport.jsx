@@ -112,7 +112,10 @@ function summarizeProbeIssues(probe) {
   for (const h of failing) {
     const sample = (h.sample_error || 'failed').trim();
     const reason = /timed out/i.test(sample) ? 'timed out'
-      : /\b(401|403)\b|unauthor|invalid.*key|x-api-key/i.test(sample) ? 'auth failed (check API key in Suite Settings)'
+      : /\b(401|403)\b|unauthor|invalid.*key|x-api-key/i.test(sample)
+        ? (h.engine === 'claude' || /claude/i.test(h.label || '')
+          ? 'auth failed — the ANTHROPIC_API_KEY in the Netlify environment was rejected (rotate it in Netlify → Site configuration → Environment variables, then redeploy)'
+          : 'auth failed (check API key in Suite Settings)')
       : /\b429\b|rate.?limit|quota/i.test(sample) ? 'rate limited / quota exhausted'
       : /\b400\b/.test(sample) ? 'bad request (check the API key type in Suite Settings)'
       : sample.slice(0, 120);
