@@ -36,7 +36,8 @@ export default async function handler(req) {
   // Only what the Messages API needs; nothing else from the browser is forwarded.
   const upstreamBody = {
     model: body.model, max_tokens: Math.min(Number(body.max_tokens) || 4096, 16000), temperature: body.temperature,
-    system: body.system, messages: body.messages, stream: !!body.stream, ...(body.thinking ? { thinking: body.thinking } : {})
+    system: body.system, messages: body.messages, stream: !!body.stream, ...(body.thinking ? { thinking: body.thinking } : {}),
+    ...(Array.isArray(body.tools) ? { tools: body.tools } : {}), ...(body.tool_choice ? { tool_choice: body.tool_choice } : {})
   };
   const upstream = await fetch(UPSTREAM, {
     method: 'POST',
