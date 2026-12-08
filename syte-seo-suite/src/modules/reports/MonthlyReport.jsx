@@ -96,7 +96,7 @@ function summarizeProbeIssues(probe) {
     const missing = CORE_ENGINE_IDS.filter(id => !used.has(id));
     if (missing.length) {
       const labels = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
-      out.push(`Only ${used.size} of 3 engines returned data (${[...used].join(', ')}). ${missing.map(id => labels[id] || id).join(' and ')} did not run — either no API key on the device that generated this snapshot, or the engine failed. Add the key in Suite Settings and re-run the AEO snapshot for a full cross-engine picture.`);
+      out.push(`Only ${used.size} of 3 engines returned data (${[...used].join(', ')}). ${missing.map(id => labels[id] || id).join(' and ')} did not run — ${missing.includes('claude') ? 'Claude uses ANTHROPIC_API_KEY from the Netlify environment, so see the Claude line below for the reason; ' : ''}${missing.some(id => id !== 'claude') ? 'for ChatGPT/Gemini either no API key on the device that generated this snapshot or the engine failed (add the key in Suite Settings); ' : ''}re-run the AEO snapshot for a full cross-engine picture.`);
     }
   }
   const health = probe?.engine_health;
@@ -117,7 +117,13 @@ function summarizeProbeIssues(probe) {
           ? 'auth failed — the ANTHROPIC_API_KEY in the Netlify environment was rejected (rotate it in Netlify → Site configuration → Environment variables, then redeploy)'
           : 'auth failed (check API key in Suite Settings)')
       : /\b429\b|rate.?limit|quota/i.test(sample) ? 'rate limited / quota exhausted'
-      : /\b400\b/.test(sample) ? 'bad request (check the API key type in Suite Settings)'
+      : /credit balance|billing|purchase credits/i.test(sample)
+        ? (h.engine === 'claude' || /claude/i.test(h.label || '')
+          ? 'the Anthropic account behind ANTHROPIC_API_KEY (Netlify env) is out of credit — top it up in the Anthropic Console → Billing, then re-run the AEO snapshot'
+          : 'out of credit / billing issue with the provider account')
+      : /web.?search/i.test(sample) && /\b400\b/.test(sample)
+        ? 'the web search tool was rejected — make sure web search is enabled for the Anthropic organisation (Anthropic Console → Settings), then re-run'
+      : /\b400\b/.test(sample) ? 'bad request — ' + sample.replace(/^.*?\b400\b\s*/, '').slice(0, 200)
       : sample.slice(0, 120);
     const label = h.label || 'Engine';
     out.push(`${label}: ${reason}${h.all_failed ? ' — no usable responses' : ` (${h.errors} of ${h.runs} probes failed)`}`);

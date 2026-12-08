@@ -302,6 +302,20 @@ export const gemini = {
 };
 
 // ------- Claude (built-in) -------------------------------------------------
+// Anthropic error bodies are JSON ({ type, error: { type, message } }); keep
+// the message itself so the stored sample_error says WHY (credit balance,
+// web search disabled, bad parameter …) instead of 200 chars of raw JSON.
+export function anthropicErrorText(txt) {
+  const raw = String(txt || '');
+  try {
+    const j = JSON.parse(raw);
+    const e = j?.error;
+    const msg = (e && typeof e === 'object' ? [e.type, e.message].filter(Boolean).join(': ') : (typeof e === 'string' ? e : '')) || j?.message;
+    if (msg) return String(msg).slice(0, 300);
+  } catch {}
+  return raw.slice(0, 200);
+}
+
 export const claude = {
   id: 'claude',
   label: 'Claude',
@@ -347,7 +361,7 @@ export const claude = {
         });
       if (!res.ok) {
         const txt = await res.text().catch(() => '');
-        return { error: 'Claude ' + res.status + ' ' + txt.slice(0, 200), rateLimited: res.status === 429, searchMode };
+        return { error: 'Claude ' + res.status + ' ' + anthropicErrorText(txt), rateLimited: res.status === 429, searchMode };
       }
       const data = await res.json();
       const text = (data.content || []).map(b => b.text || '').join('');
