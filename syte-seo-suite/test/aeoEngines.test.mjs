@@ -166,5 +166,31 @@ await t('claude: an unrelated 400 is reported, not retried', async () => {
   assertEq(/max_tokens/.test(r.error), true, 'error kept');
 });
 
+// The real production error: Anthropic's web search doesn't take IE as a
+// user_location. Claude must keep searching, just without the location.
+const ieRejected = { type: 'error', error: { type: 'invalid_request_error', message: 'tools.0.web_search_20250305: Country code IE is not supported.' } };
+const IE = { code: 'IE', name: 'Ireland' };
+await t('claude: unsupported search country keeps web search, drops only the location', async () => {
+  mod._resetClaudeSearchRejection();
+  const bodies = claudeStub([{ status: 400, body: ieRejected }, { status: 200, body: okBody }]);
+  const r = await mod.claude.ask('best duvet', { search: true, country: IE });
+  assertEq(r.error, undefined, 'no error');
+  assertEq(r.searchFallback, undefined, 'not a no-search fallback');
+  assertEq(bodies[0].tools[0].user_location.country, 'IE', 'first try sent IE');
+  assertEq(bodies[1].tools[0].type, 'web_search_20250305', 'retry still searches');
+  assertEq(bodies[1].tools[0].user_location, undefined, 'retry without location');
+  assertEq(/Ireland/.test(bodies[1].system), true, 'system note still names the country');
+});
+await t('claude: later calls from that country skip the location straight away', async () => {
+  const bodies = claudeStub([{ status: 200, body: okBody }]);
+  await mod.claude.ask('best pillow', { search: true, country: IE });
+  assertEq(bodies.length, 1, 'one call');
+  assertEq(bodies[0].tools[0].user_location, undefined, 'no location');
+  const b2 = claudeStub([{ status: 200, body: okBody }]);
+  await mod.claude.ask('q', { search: true, country: { code: 'GB', name: 'United Kingdom' } });
+  assertEq(b2[0].tools[0].user_location.country, 'GB', 'other countries unaffected');
+  mod._resetClaudeSearchRejection();
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail > 0) process.exit(1);

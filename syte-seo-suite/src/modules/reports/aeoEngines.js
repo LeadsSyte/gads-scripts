@@ -326,7 +326,15 @@ export function isWebSearchRejection(status, msg) {
 // Set the first time Anthropic rejects the web search tool in this sweep, so
 // later calls go straight to the no-tool request instead of failing first.
 let claudeSearchRejected = null;
-export function _resetClaudeSearchRejection() { claudeSearchRejected = null; }
+// Countries Anthropic's web search won't take as a user_location (it answers
+// 400 "tools.0.web_search_20250305: Country code IE is not supported."). For
+// those Claude still searches, just without the location parameter; the
+// system note still says where the user is.
+const claudeNoLocation = new Set();
+export function _resetClaudeSearchRejection() { claudeSearchRejected = null; claudeNoLocation.clear(); }
+export function isLocationRejection(status, msg) {
+  return status === 400 && /country code|user_location|country.*not supported/i.test(String(msg || ''));
+}
 
 export const claude = {
   id: 'claude',
@@ -349,7 +357,7 @@ export const claude = {
     if (search && !claudeSearchRejected) {
       const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: 3 };
       const loc = userLocation(country);
-      if (loc) tool.user_location = loc;
+      if (loc && !claudeNoLocation.has(loc.country)) tool.user_location = loc;
       body.tools = [tool];
     }
     // Server (AEO Report Autopilot) calls Anthropic with its own key; the
@@ -384,21 +392,32 @@ export const claude = {
         }
         return done(await res.json(), { searchFallback: claudeSearchRejected });
       }
-      const res = await send(body);
-      if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        const msg = anthropicErrorText(txt);
-        if (search && isWebSearchRejection(res.status, msg)) {
+      // A failed response's error text (its body can only be read once).
+      const errOf = async r => ({ status: r.status, msg: anthropicErrorText(await r.text().catch(() => '')) });
+      let res = await send(body);
+      let err = res.ok ? null : await errOf(res);
+      if (err && body.tools?.[0]?.user_location && isLocationRejection(err.status, err.msg)) {
+        // Search from this country isn't supported: search without the
+        // location (for the rest of the sweep) instead of dropping search.
+        claudeNoLocation.add(body.tools[0].user_location.country);
+        const { user_location, ...tool } = body.tools[0];
+        body.tools = [tool];
+        res = await send(body);
+        err = res.ok ? null : await errOf(res);
+      }
+      if (err) {
+        const { status, msg } = err;
+        if (search && isWebSearchRejection(status, msg)) {
           // Anthropic refused the web search tool. Remember why, then retry
           // the same question without it rather than losing Claude entirely.
           claudeSearchRejected = 'Claude 400 ' + msg;
           const { tools, ...plain } = body;
           const res2 = await send(plain);
           if (res2.ok) return done(await res2.json(), { searchFallback: claudeSearchRejected });
-          const txt2 = await res2.text().catch(() => '');
-          return { error: 'Claude ' + res2.status + ' ' + anthropicErrorText(txt2) + ' (web search was also refused: ' + msg + ')', rateLimited: res2.status === 429, searchMode };
+          const e2 = await errOf(res2);
+          return { error: 'Claude ' + e2.status + ' ' + e2.msg + ' (web search was also refused: ' + msg + ')', rateLimited: e2.status === 429, searchMode };
         }
-        return { error: 'Claude ' + res.status + ' ' + msg, rateLimited: res.status === 429, searchMode };
+        return { error: 'Claude ' + status + ' ' + msg, rateLimited: status === 429, searchMode };
       }
       return done(await res.json());
     } catch (e) { return { error: e.message, searchMode }; }
