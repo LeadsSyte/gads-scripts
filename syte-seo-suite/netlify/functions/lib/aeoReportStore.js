@@ -11,7 +11,7 @@ import { groundClientForAeo } from '../../../src/modules/reports/grounding.js';
 import { buildGoldProbesForClient } from '../../../src/modules/reports/gridProfile.js';
 import { probeCandidatesFromGSC, groundedProbeSet } from '../../../src/modules/reports/keywordBuckets.js';
 import { insertDroppingUnknownColumns } from '../../../src/modules/reports/aeoHistoryInsert.js';
-import { withTimeoutRetry } from './reportStore.js';
+import { saveReportRowInParts } from './reportStore.js';
 
 // The engines call their providers directly with the deployment's keys
 // (see aeoEngines.js). Returns the engines that have a key.
@@ -67,13 +67,7 @@ export async function loadPreviousAeo(supabase, client, month) {
 
 export async function saveGeneratedAeoReport(supabase, row) {
   const payload = { ...row, generated_at: new Date().toISOString() };
-  const error = await withTimeoutRetry(async () => {
-    const existing = await loadExistingAeoReport(supabase, { id: row.client_id }, row.month);
-    return (existing
-      ? await supabase.from('syte_suite_report_generated_log').update(payload).eq('id', existing.id)
-      : await supabase.from('syte_suite_report_generated_log').insert(payload)).error;
-  });
-  if (error) throw new Error('Could not save the report: ' + error.message);
+  await saveReportRowInParts(supabase, payload, () => loadExistingAeoReport(supabase, { id: row.client_id }, row.month));
 }
 
 // Same rows as persistAeoRuns in src/lib/supabase.js.

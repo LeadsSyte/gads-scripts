@@ -49,13 +49,39 @@ export async function loadExistingReport(supabase, client, month) {
 export async function saveGeneratedReport(supabase, row) {
   // Stored slim — the full keyword list made the write time out.
   const payload = { ...row, report_data: slimReportData(row.report_data), generated_at: new Date().toISOString() };
-  const error = await withTimeoutRetry(async () => {
-    const existing = await loadExistingReport(supabase, { id: row.client_id }, row.month);
-    return (existing
-      ? await supabase.from('syte_suite_report_generated_log').update(payload).eq('id', existing.id)
-      : await supabase.from('syte_suite_report_generated_log').insert(payload)).error;
-  });
+  await saveReportRowInParts(supabase, payload, () => loadExistingReport(supabase, { id: row.client_id }, row.month));
+}
+
+// The big JSON columns, written one statement each after the rest of the row.
+export const LARGE_REPORT_COLUMNS = ['report_data', 'aeo_probe', 'microsite_json'];
+
+// One report row in several small writes instead of one large one. A single
+// statement carrying the email, the report page JSON and the report data (or
+// the AEO results) together ran past Supabase's statement timeout when a few
+// bulk runs saved at once, even after trimming and retrying. Now the row is
+// written first with the large columns cleared (so an old report's data is
+// never left next to a new email), then each large column on its own, each
+// write retried on a timeout. findExisting() → { id } | null.
+export async function saveReportRowInParts(supabase, payload, findExisting, opts = {}) {
+  const table = () => supabase.from('syte_suite_report_generated_log');
+  const large = LARGE_REPORT_COLUMNS.filter(c => payload[c] !== undefined && payload[c] !== null);
+  const core = { ...payload };
+  for (const c of large) core[c] = null;
+  let id = null;
+  let error = await withTimeoutRetry(async () => {
+    const existing = await findExisting();
+    if (existing) { id = existing.id; return (await table().update(core).eq('id', existing.id)).error; }
+    const res = await table().insert(core).select('id').single();
+    if (res.data?.id) id = res.data.id;
+    return res.error;
+  }, opts);
   if (error) throw new Error('Could not save the report: ' + error.message);
+  if (!id) { const again = await findExisting(); id = again?.id || null; }
+  if (!id) throw new Error('Could not save the report: the saved row could not be found again.');
+  for (const c of large) {
+    error = await withTimeoutRetry(async () => (await table().update({ [c]: payload[c] }).eq('id', id)).error, opts);
+    if (error) throw new Error('Could not save the report (' + c.replace(/_/g, ' ') + '): ' + error.message);
+  }
 }
 
 // A statement timeout is usually load (several reports saving at once), so
