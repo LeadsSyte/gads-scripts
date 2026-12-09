@@ -104,7 +104,7 @@ function summarizeProbeIssues(probe) {
   for (const h of Object.values(health)) {
     if (!h.search_fallback) continue;
     const why = String(h.search_fallback_reason || '').replace(/^Claude 400\s*/, '').slice(0, 220);
-    out.push(`${h.label || 'Claude'}: Anthropic refused the web search tool${why ? ` ("${why}")` : ''}, so ${h.search_fallback} answer${h.search_fallback === 1 ? '' : 's'} came from Claude without live search — brand mentions and rankings are counted, but there are no Claude citations. Turn on web search for the organisation that owns ANTHROPIC_API_KEY (Anthropic Console → Settings → Privacy/Features), then re-run.`);
+    out.push(`${h.label || 'Claude'}: Anthropic refused the web search tool${why ? ` ("${why}")` : ''}, so ${h.search_fallback} answer${h.search_fallback === 1 ? '' : 's'} came from Claude without live search — brand mentions and rankings are counted, but there are no Claude citations. The quoted reason is Anthropic's own; if it says web search is disabled, turn it on for the organisation that owns ANTHROPIC_API_KEY (Anthropic Console → Settings), then re-run.`);
   }
   const engines = Object.values(health);
   const failing = engines.filter(h => h.errors > 0);
