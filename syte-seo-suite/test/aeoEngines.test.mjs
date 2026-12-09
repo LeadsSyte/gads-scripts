@@ -122,5 +122,49 @@ await t('engineReadiness reports one entry per engine with a ready flag', async 
   assertEq(r.every(e => typeof e.label === 'string' && !!e.id), true, 'shape');
 });
 
+// Claude: when Anthropic refuses the web search tool (400), the probe retries
+// without the tool so Claude still returns an answer, flags searchFallback,
+// and skips the doomed tool call for the rest of the sweep.
+function claudeStub(responses) {
+  const bodies = [];
+  globalThis.__fetchWithTimeout = async (_u, opts) => {
+    bodies.push(JSON.parse(opts.body));
+    const r = responses.shift();
+    return { ok: r.status < 400, status: r.status,
+      text: async () => JSON.stringify(r.body), json: async () => r.body };
+  };
+  return bodies;
+}
+const webSearchOff = { type: 'error', error: { type: 'invalid_request_error', message: 'web search is not enabled for this organization' } };
+const okBody = { content: [{ type: 'text', text: 'Try Acme Duvets.' }] };
+
+await t('claude: web search 400 falls back to a no-tool answer', async () => {
+  mod._resetClaudeSearchRejection();
+  const bodies = claudeStub([{ status: 400, body: webSearchOff }, { status: 200, body: okBody }]);
+  const r = await mod.claude.ask('best duvet', { search: true });
+  assertEq(r.error, undefined, 'no error');
+  assertEq(r.text, 'Try Acme Duvets.', 'text');
+  assertEq(/not enabled/.test(r.searchFallback), true, 'fallback reason carries Anthropic message');
+  assertEq(!!bodies[0].tools, true, 'first call had the tool');
+  assertEq(bodies[1].tools, undefined, 'retry had no tool');
+});
+
+await t('claude: after a refusal, later search calls skip the tool', async () => {
+  const bodies = claudeStub([{ status: 200, body: okBody }]);
+  const r = await mod.claude.ask('best pillow', { search: true });
+  assertEq(bodies.length, 1, 'one call');
+  assertEq(bodies[0].tools, undefined, 'no tool');
+  assertEq(!!r.searchFallback, true, 'still flagged');
+  mod._resetClaudeSearchRejection();
+});
+
+await t('claude: an unrelated 400 is reported, not retried', async () => {
+  mod._resetClaudeSearchRejection();
+  const bodies = claudeStub([{ status: 400, body: { error: { type: 'invalid_request_error', message: 'max_tokens: too large' } } }]);
+  const r = await mod.claude.ask('q', { search: true });
+  assertEq(bodies.length, 1, 'no retry');
+  assertEq(/max_tokens/.test(r.error), true, 'error kept');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail > 0) process.exit(1);

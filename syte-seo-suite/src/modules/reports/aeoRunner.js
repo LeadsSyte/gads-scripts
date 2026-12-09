@@ -11,7 +11,7 @@
 // caller through the `onRuns` callback for persistence, exactly like the UI
 // already owns saveAeoSnapshot.
 
-import { ALL_ENGINES, activeEngines, resolveRunModes, claude as claudeEngine } from './aeoEngines.js';
+import { ALL_ENGINES, activeEngines, resolveRunModes, claude as claudeEngine, _resetClaudeSearchRejection } from './aeoEngines.js';
 import { discoverNewPrompts } from './aeoNewPrompts.js';
 import { hydrateSettingsFromRemote } from '../../lib/settings.js';
 import { extractRun, extractCitedUrls, hashResponse } from './aeoExtract.js';
@@ -202,6 +202,8 @@ export async function runSnapshot(client, opts = {}) {
   if (!client?.id) {
     throw new Error('runSnapshot called without a valid client.id — pick a client first.');
   }
+  // Re-test Claude's web search each sweep (the org setting may have been fixed).
+  _resetClaudeSearchRejection();
   const {
     onProgress, onRuns, iterations, now,
     engines: engineOverride, extract = extractRun,
@@ -409,7 +411,10 @@ export async function runSnapshot(client, opts = {}) {
         sentiment: ext.sentiment || 'neutral',
         competitorsNamed: ext.competitorsNamed || [],
         citedUrls,
-        rawResponseHash: hash
+        rawResponseHash: hash,
+        // Set when the engine answered without its web search tool because
+        // the provider refused it (Claude) — surfaced in engine_health.
+        ...(resp.searchFallback ? { searchFallback: resp.searchFallback } : {})
       };
       runRecords.push(rec);
       rawEntries.push({ hash, engine: eng.id, run_mode: mode, raw_response: text, client_id: client.id });
@@ -616,6 +621,7 @@ export async function runSnapshot(client, opts = {}) {
     if (!h) continue;
     h.runs++;
     if (r.error) { h.errors++; if (!h.sample_error) h.sample_error = r.error; }
+    if (r.searchFallback) { h.search_fallback = (h.search_fallback || 0) + 1; if (!h.search_fallback_reason) h.search_fallback_reason = r.searchFallback; }
   }
   for (const h of Object.values(engineHealth)) h.all_failed = h.runs > 0 && h.errors === h.runs;
 

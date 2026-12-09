@@ -101,6 +101,11 @@ function summarizeProbeIssues(probe) {
   }
   const health = probe?.engine_health;
   if (!health) return out;
+  for (const h of Object.values(health)) {
+    if (!h.search_fallback) continue;
+    const why = String(h.search_fallback_reason || '').replace(/^Claude 400\s*/, '').slice(0, 220);
+    out.push(`${h.label || 'Claude'}: Anthropic refused the web search tool${why ? ` ("${why}")` : ''}, so ${h.search_fallback} answer${h.search_fallback === 1 ? '' : 's'} came from Claude without live search — brand mentions and rankings are counted, but there are no Claude citations. Turn on web search for the organisation that owns ANTHROPIC_API_KEY (Anthropic Console → Settings → Privacy/Features), then re-run.`);
+  }
   const engines = Object.values(health);
   const failing = engines.filter(h => h.errors > 0);
   if (!failing.length) return out;
@@ -122,7 +127,7 @@ function summarizeProbeIssues(probe) {
           ? 'the Anthropic account behind ANTHROPIC_API_KEY (Netlify env) is out of credit — top it up in the Anthropic Console → Billing, then re-run the AEO snapshot'
           : 'out of credit / billing issue with the provider account')
       : /web.?search/i.test(sample) && /\b400\b/.test(sample)
-        ? 'the web search tool was rejected — make sure web search is enabled for the Anthropic organisation (Anthropic Console → Settings), then re-run'
+        ? 'Anthropic rejected the web search tool ("' + sample.replace(/^.*?\b400\b\s*/, '').slice(0, 200) + '") — make sure web search is enabled for the organisation that owns ANTHROPIC_API_KEY (Anthropic Console → Settings), then re-run'
       : /\b400\b/.test(sample) ? 'bad request — ' + sample.replace(/^.*?\b400\b\s*/, '').slice(0, 200)
       : sample.slice(0, 120);
     const label = h.label || 'Engine';
