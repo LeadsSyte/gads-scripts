@@ -55,6 +55,31 @@ export function hasGenerated(generatedRows, clientId, kind, month) {
     ((r.report_type || 'full') === kind || (kind === 'seo' && (r.report_type || 'full') === 'full')));
 }
 
+// Was a report of this kind for the month saved after `sinceMs`? Rows with
+// no timestamp count, since they can't be shown to be older.
+export function generatedAfter(generatedRows, clientId, kind, month, sinceMs) {
+  return (generatedRows || []).some(r => {
+    if (!hasGenerated([r], clientId, kind, month)) return false;
+    const t = new Date(r.generated_at || r.created_at || r.updated_at || 0).getTime();
+    return !t || t > sinceMs;
+  });
+}
+
+// A run was blocked for something missing from the client record that has
+// since been filled in (Search Console property or Google account added in
+// Edit Client). Returns the note to show instead, or null if it still stands.
+// Problems outside the client record (a Google account that needs
+// reconnecting, an API error) aren't re-checked here: re-run to clear them.
+export function blockerResolved(client, kind, error) {
+  if (kind !== 'seo' || !error) return null;
+  const msg = String(error);
+  const noProperty = /no search console property/i.test(msg);
+  const noAccount = /no google account (connected|bound)/i.test(msg);
+  if (!noProperty && !noAccount) return null;
+  if (preflight(client, kind)) return null;   // still missing something
+  return (noProperty ? 'Search Console property' : 'Google account') + ' added since the last run — ready to generate';
+}
+
 // One client's status for one kind and month.
 //   state     the client's run state row (or null)
 //   launch    { at } when this page launched a run, { queued: true } while it
@@ -86,6 +111,15 @@ export function runStatus({ client, kind, month, state, generatedRows, launch, n
       return { status: 'running', reason: s.log?.length ? s.log[s.log.length - 1] : s.status };
     }
     if (s.status === 'done') return { status: 'done', reason: '' };
+    if (FAILED.includes(s.status) || K.active.includes(s.status)) {
+      // A report built after this run went wrong (e.g. by hand from the
+      // report page) settles it: the failure is history, not a to-do.
+      if (generatedAfter(generatedRows, client.id, kind, month, updated)) return { status: 'generated', reason: '' };
+    }
+    if (s.status === 'blocked' || s.status === 'failed') {
+      const fixed = blockerResolved(client, kind, s.error);
+      if (fixed) return { status: 'pending', reason: fixed };
+    }
     if (s.status === 'blocked') return { status: 'blocked', reason: s.error || 'Blocked' };
     if (s.status === 'failed') return { status: 'failed', reason: s.error || 'Stopped with an error' };
     // 'skipped' means a report already existed — fall through to that.

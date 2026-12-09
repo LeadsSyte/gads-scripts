@@ -116,5 +116,28 @@ t('the SEO autopilot handler defines its run before using it', () => {
   ok(/notify !== false/.test(body), 'bulk runs can skip the email');
 });
 
+// A block clears once its cause is fixed, instead of staying red forever.
+const gscBlock = { client_id: 'c1', month: M, status: 'blocked', updated_at: iso(3600e3),
+  error: 'Search Console check failed: No Search Console property is set for this client. Add it in Edit Client → Google Connections before generating an SEO report.' };
+t('blocked for no GSC property clears once the property is set', () => {
+  const r = st({ state: gscBlock });            // client `good` now has gsc_property
+  eq(r.status, 'pending'); ok(/added since the last run/.test(r.reason));
+  eq(b.isFailed(r), false, 'not picked by Select failed');
+  const still = runStatusOf({ client: { ...noGsc, id: 'c1' }, kind: 'seo', month: M, state: gscBlock });
+  eq(still.status, 'blocked', 'still blocked while the property is missing');
+});
+t('blocked for a disconnected account stays until re-run', () => {
+  const s = { ...gscBlock, error: 'Search Console check failed: GSC: Google account x@y.co.za is disconnected' };
+  eq(st({ state: s }).status, 'blocked');
+});
+t('a report saved after a failed run shows as generated', () => {
+  const rows = [{ client_id: 'c1', month: M, report_type: 'seo', generated_at: iso(60e3) }];
+  eq(st({ state: gscBlock, generatedRows: rows }).status, 'generated');
+  const fail = { ...gscBlock, status: 'failed', error: 'boom' };
+  eq(st({ state: fail, generatedRows: rows }).status, 'generated');
+  const older = [{ client_id: 'c1', month: M, report_type: 'seo', generated_at: iso(7200e3) }];
+  eq(st({ state: fail, generatedRows: older }).status, 'failed', 'older report does not hide a newer failure');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
