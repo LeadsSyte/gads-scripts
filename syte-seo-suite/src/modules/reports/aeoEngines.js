@@ -316,6 +316,18 @@ export function anthropicErrorText(txt) {
   return raw.slice(0, 200);
 }
 
+// A 400 that names the web search tool (org setting off, tool not available
+// to this key/model …). Matched on the whole error so either Anthropic's
+// message or our 'Claude 400 …' prefix form is recognised.
+export function isWebSearchRejection(status, msg) {
+  return status === 400 && /web.?search|server.?tool|tools?\.\d|tool type/i.test(String(msg || ''));
+}
+
+// Set the first time Anthropic rejects the web search tool in this sweep, so
+// later calls go straight to the no-tool request instead of failing first.
+let claudeSearchRejected = null;
+export function _resetClaudeSearchRejection() { claudeSearchRejected = null; }
+
 export const claude = {
   id: 'claude',
   label: 'Claude',
@@ -334,38 +346,61 @@ export const claude = {
       messages: [{ role: 'user', content: query }]
     };
     if (country?.name) body.system = locationNote(country);
-    if (search) {
+    if (search && !claudeSearchRejected) {
       const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: 3 };
       const loc = userLocation(country);
       if (loc) tool.user_location = loc;
       body.tools = [tool];
     }
+    // Server (AEO Report Autopilot) calls Anthropic with its own key; the
+    // browser goes through anthropic-proxy so no provider key is needed.
+    const send = async (b) => key
+      ? fetchJsonWithRetry('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+          'x-api-key': key
+        },
+        body: JSON.stringify(b)
+      })
+      : fetchJsonWithRetry('/.netlify/functions/anthropic-proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(await suiteAuthHeaders()) },
+        body: JSON.stringify(b)
+      });
+    const done = (data, extra = {}) => ({
+      text: (data.content || []).map(b => b.text || '').join(''), raw: data, model: body.model, searchMode, ...extra
+    });
     try {
-      // Server (AEO Report Autopilot) calls Anthropic with its own key; the
-      // browser goes through anthropic-proxy so no provider key is needed.
-      const res = key
-        ? await fetchJsonWithRetry('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
-            'x-api-key': key
-          },
-          body: JSON.stringify(body)
-        })
-        : await fetchJsonWithRetry('/.netlify/functions/anthropic-proxy', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(await suiteAuthHeaders()) },
-          body: JSON.stringify(body)
-        });
+      // Web search already refused this sweep: answer without the tool so
+      // Claude still contributes (brand mentions / ranking, no citations).
+      if (search && claudeSearchRejected) {
+        const res = await send(body);
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          return { error: 'Claude ' + res.status + ' ' + anthropicErrorText(txt), rateLimited: res.status === 429, searchMode };
+        }
+        return done(await res.json(), { searchFallback: claudeSearchRejected });
+      }
+      const res = await send(body);
       if (!res.ok) {
         const txt = await res.text().catch(() => '');
-        return { error: 'Claude ' + res.status + ' ' + anthropicErrorText(txt), rateLimited: res.status === 429, searchMode };
+        const msg = anthropicErrorText(txt);
+        if (search && isWebSearchRejection(res.status, msg)) {
+          // Anthropic refused the web search tool. Remember why, then retry
+          // the same question without it rather than losing Claude entirely.
+          claudeSearchRejected = 'Claude 400 ' + msg;
+          const { tools, ...plain } = body;
+          const res2 = await send(plain);
+          if (res2.ok) return done(await res2.json(), { searchFallback: claudeSearchRejected });
+          const txt2 = await res2.text().catch(() => '');
+          return { error: 'Claude ' + res2.status + ' ' + anthropicErrorText(txt2) + ' (web search was also refused: ' + msg + ')', rateLimited: res2.status === 429, searchMode };
+        }
+        return { error: 'Claude ' + res.status + ' ' + msg, rateLimited: res.status === 429, searchMode };
       }
-      const data = await res.json();
-      const text = (data.content || []).map(b => b.text || '').join('');
-      return { text, raw: data, model: body.model, searchMode };
+      return done(await res.json());
     } catch (e) { return { error: e.message, searchMode }; }
   }
 };
